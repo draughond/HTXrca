@@ -1,0 +1,16 @@
+# Add this block to your existing Caddyfile on the DL360
+# Replace tracker.txstack.net with whatever subdomain you choose
+
+tracker.txstack.net {
+    reverse_proxy localhost:8080
+    encode gzip
+    log {
+        output file /var/log/caddy/tracker.log
+    }
+}
+
+# Or if you want it at a path under your main domain:
+# txstack.net/tracker/* {
+#     uri strip_prefix /tracker
+#     reverse_proxy localhost:8080
+# }

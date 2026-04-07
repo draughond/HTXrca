@@ -1,0 +1,169 @@
+services:
+
+  # -----------------------------------------------------------------------
+  # PostgreSQL + PostGIS
+  # -----------------------------------------------------------------------
+  db:
+    image: postgis/postgis:15-3.4-alpine
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB:       harristracker
+      POSTGRES_USER:     tracker
+      POSTGRES_PASSWORD: tracker
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracker -d harristracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  # -----------------------------------------------------------------------
+  # FastAPI backend
+  # -----------------------------------------------------------------------
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -----------------------------------------------------------------------
+  # Nginx — serves frontend and proxies /api to FastAPI
+  # -----------------------------------------------------------------------
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "192.168.0.120:8090:80"        # change to 80:80 or 443:443 when behind Caddy
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - internal
+      - external
+
+  # -----------------------------------------------------------------------
+  # Scraper — runs on a schedule to pull live data
+  # -----------------------------------------------------------------------
+  scraper:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+      SCRAPE_INTERVAL_HOURS: "24"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # -----------------------------------------------------------------------
+  # One-shot jobs (run manually via: docker compose run --rm <service>)
+  # -----------------------------------------------------------------------
+
+  # Re-fetch real TxDOT road geometries from ArcGIS, replacing seed hand-draws
+  txdot-geometries:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    profiles: ["oneshot"]
+    command: python fetch_txdot_geometries.py
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # Scrape Texas Comptroller Open Checkbook for HCED/TxDOT payment data
+  comptroller:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    profiles: ["oneshot"]
+    command: python comptroller_scraper.py --all-years
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # Harris County Bonfire + HCTRA + Legistar contract scraper
+  hc-contracts:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    profiles: ["oneshot"]
+    command: python harris_county_contracts.py
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # Pull HCED budget + schedule data from CIPBondMapping GIS layer
+  hced-budget:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    profiles: ["oneshot"]
+    command: python hced_budget_scraper.py
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # Backfill historical TxDOT contract awards → contractor matching
+  awards-backfill:
+    build:
+      context: ./scraper
+      dockerfile: Dockerfile
+    profiles: ["oneshot"]
+    command: python /workspace/txdot_historical_awards.py
+    volumes:
+      - ./txdot_historical_awards.py:/workspace/txdot_historical_awards.py:ro
+    environment:
+      DATABASE_URL: postgresql://tracker:tracker@db:5432/harristracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+volumes:
+  pgdata:
+
+networks:
+  internal:
+  external:
