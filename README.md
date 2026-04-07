@@ -25,17 +25,16 @@ harristracker/
 │   ├── scraper_service.py      Live data scraper (runs every 6h by default)
 │   ├── requirements.txt
 │   └── Dockerfile
-└── Caddyfile.snippet           Add to your Caddyfile for HTTPS on txstack.net
 ```
 
 ---
 
-## Deploy on your DL360
+## Deploy
 
 ### 1. Copy to server
 ```bash
-scp -r harristracker/ your-dl360:/opt/harristracker
-ssh your-dl360
+scp -r harristracker/ yourserver:/opt/harristracker
+ssh yourserver
 cd /opt/harristracker
 ```
 
@@ -52,15 +51,8 @@ First boot takes ~60 seconds:
 
 ### 3. Access
 ```
-http://your-dl360-ip:8080        # direct
-https://tracker.txstack.net      # after Caddy config
-```
-
-### 4. Add to Caddy
-```bash
-# append Caddyfile.snippet to your existing /etc/caddy/Caddyfile
-cat Caddyfile.snippet >> /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+http://yourserver-ip:8090        # direct
+https://your-domain.com          # after reverse proxy config
 ```
 
 ---
@@ -151,4 +143,4 @@ docker compose up -d
 - **Leaflet** — interactive map, road line overlays
 - **Nginx** — static file serving + API proxy
 - **Docker Compose** — one-command deployment
-- **Caddy** — HTTPS termination (existing on your DL360)
+- **Caddy / Nginx** — HTTPS termination via reverse proxy
